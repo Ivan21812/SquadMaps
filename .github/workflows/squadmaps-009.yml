@@ -1,0 +1,187 @@
+name: Assemble Squad Maps v0.0.9
+on:
+  push:
+    branches: [build-squadmaps-009]
+    paths: ['.github/workflows/squadmaps-009.yml']
+permissions:
+  contents: write
+jobs:
+  package:
+    if: github.repository == 'Ivan21812/SquadMaps'
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - name: Fetch previous public release
+        shell: pwsh
+        run: |
+          curl.exe -fLsS --retry 3 https://github.com/Ivan21812/SquadMaps/releases/download/v0.0.8/SquadMaps-Windows.zip -o previous.zip
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Verify all inputs, build and test Windows package
+        shell: python {0}
+        run: |
+          import base64, hashlib, json, os, subprocess, zipfile, zlib
+          from pathlib import Path
+
+          # Compressed JSON containing line edits for text files only.
+          patch = """
+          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
+          qMfs/wLgdz8I
+          """
+          edits = json.loads(zlib.decompress(base64.b64decode(patch)))
+          files = {}
+          with zipfile.ZipFile('previous.zip') as src:
+              for name in src.namelist():
+                  if name.startswith('SquadMaps/Maps/') and name.endswith('.webp'):
+                      files[name] = src.read(name)
+              assert len(files) == 26
+              for name, changes in edits.items():
+                  lines = src.read(name).decode('utf-8-sig').replace('0.0.8','0.0.9').splitlines()
+                  for start,end,left,right,text,count in changes:
+                      original = '\n'.join(lines[start:end])
+                      replacement = original[:left] + text + original[len(original)-right:]
+                      lines[start:end] = replacement.split('\n') if count else []
+                  files[name] = ('\n'.join(lines)+'\n').encode()
+          digest = hashlib.sha256(b''.join(k.encode()+hashlib.sha256(files[k]).digest() for k in sorted(files))).hexdigest()
+          print('Source and map SHA-256:',digest)
+          assert digest == 'c1d024fe4d9a5e129b23b2261bd17831b5cdc0d2d53bd61ebdb673059a1b6a87'
+          for name, data in files.items():
+              path = Path(name)
+              path.parent.mkdir(parents=True, exist_ok=True)
+              path.write_bytes(data)
+          app = Path('SquadMaps')
+          html = (app/'SquadMaps.html').read_text(encoding='utf-8')
+          assert 'v0.0.9</small>' in html and "installed='0.0.9'" in html and 'createdAt' in html
+          subprocess.run(['node','--check'],input=html.split('<script>')[1].split('</script>')[0].encode(),check=True)
+          compiler = Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+          exe = app/'SquadMaps.exe'
+          refs = 'System.Web.Extensions.dll,System.IO.Compression.dll,System.IO.Compression.FileSystem.dll,System.Runtime.Serialization.dll,System.Drawing.dll,System.Windows.Forms.dll'
+          subprocess.run([str(compiler),'/nologo','/target:winexe','/optimize+','/codepage:65001','/out:'+str(exe),'/reference:'+refs,*map(str,sorted((app/'Source').glob('*.cs')))],check=True)
+          subprocess.run([str(exe.resolve()),'/check'],check=True,timeout=30)
+          subprocess.run(['powershell','-NoProfile','-Command',"""if ([Reflection.AssemblyName]::GetAssemblyName((Resolve-Path 'SquadMaps/SquadMaps.exe').Path).Version.ToString(3) -ne '0.0.9') {exit 1}"""],check=True)
+          out = Path('SquadMaps-Windows.zip')
+          with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as z:
+              for name in sorted(files):
+                  z.write(name,name)
+              z.write(exe,'SquadMaps/SquadMaps.exe')
+          with zipfile.ZipFile(out) as z:
+              assert len(z.namelist()) == 34 and z.testzip() is None
+          print('Archive SHA-256:',hashlib.sha256(out.read_bytes()).hexdigest())
+      - name: Attach verified ZIP to the existing draft only
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $releases = gh api repos/Ivan21812/SquadMaps/releases | ConvertFrom-Json
+          $draft = @($releases | Where-Object { $_.draft -and $_.name -like 'Squad Maps v0.0.9 *' })
+          if ($draft.Count -ne 1 -or $draft[0].assets.Count -ne 0) { throw 'Expected one empty v0.0.9 draft' }
+          $file = 'SquadMaps-Windows.zip'
+          $url = "https://uploads.github.com/repos/Ivan21812/SquadMaps/releases/$($draft[0].id)/assets?name=$file"
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN" }
+          $asset = Invoke-RestMethod -Method Post -Uri $url -Headers $headers -ContentType 'application/zip' -InFile $file
+          $sha = (Get-FileHash $file).Hash.ToLowerInvariant()
+          if ($asset.state -ne 'uploaded' -or $asset.digest -ne "sha256:$sha") { throw 'Upload verification failed' }
+          Write-Host "Verified $file $sha"
